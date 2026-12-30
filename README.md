@@ -55,6 +55,16 @@ Throughput uses sequential HTTP/1.1 requests with connection reuse when availabl
 
 This is a single-stream estimate, not a guaranteed line rate. Wi-Fi, VPNs, server distance, traffic and small samples affect it. Pause other transfers and compare the same profile under similar conditions. Timeouts: 8 seconds to connect, 12 seconds for a stalled read, 30 seconds per request and 120 seconds overall. Try Quick with upload off on slow links.
 
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
+
 ## Build and test
 
 Install stable Rust for Windows MSVC, Visual Studio C++ Build Tools and the Windows SDK including the resource compiler. For cross-builds, add the corresponding Rust target and MSVC libraries. In PowerShell:
