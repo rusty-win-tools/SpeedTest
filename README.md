@@ -6,7 +6,7 @@ Measure your internet connection to Cloudflare on demand. See download and optio
 
 ## Windows downloads
 
-Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+Choose the download that matches **Settings > System > About > System type**. No GitHub account is required.
 
 | Your PC | Installer | Portable |
 | --- | --- | --- |
@@ -17,7 +17,9 @@ Sign in to GitHub with access to this repository. Check **Settings > System > Ab
 - **Portable:** Extract the ZIP to a folder and run `SpeedTest.exe`. No setup is required.
 
 The [latest release](https://github.com/rusty-win-tools/SpeedTest/releases/latest) includes standalone executables and checksums.
-To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
+To verify an MSI, ZIP or EXE, open PowerShell in your download folder and run
+`Get-FileHash .\SpeedTest-windows-x64.msi -Algorithm SHA256`, replacing the filename with yours.
+Compare the hash with the entry for that filename in `SHA256SUMS.txt` from the same release.
 
 No administrator privileges or account are needed. Use Windows 10 or 11, a working graphics driver and current Windows certificates.
 
@@ -54,6 +56,16 @@ One unscored zero-byte GET warms up the connection. **Latency** is the median ti
 Throughput uses sequential HTTP/1.1 requests with connection reuse when available, downloads first. Downloads must return the exact requested byte count without content encoding. Uploads count the generated POST payload after a successful response; acknowledgment bodies are limited to 8 KiB. Each rate is total payload bits divided by the sum of the request durations in seconds, in decimal Mbps. Timing includes round trips and server work. The graph shows per-request rates, not a time series of instantaneous link speed.
 
 This is a single-stream estimate, not a guaranteed line rate. Wi-Fi, VPNs, server distance, traffic and small samples affect it. Pause other transfers and compare the same profile under similar conditions. Timeouts: 8 seconds to connect, 12 seconds for a stalled read, 30 seconds per request and 120 seconds overall. Try Quick with upload off on slow links.
+
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
 
 ## Build and test
 
