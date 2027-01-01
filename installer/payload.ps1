@@ -8,7 +8,8 @@ function Get-WinUIPayloadVersion([string]$Root, [string]$Architecture) {
     }
 
     $machine = @{ x64 = 0x8664; arm64 = 0xaa64 }[$Architecture]
-    foreach ($file in 'SpeedTest.exe', 'rusty-speedtest-engine.exe', 'coreclr.dll', 'Microsoft.UI.Xaml.dll', 'Microsoft.WindowsAppRuntime.dll') {
+    foreach ($file in 'SpeedTest.exe', 'rusty-speedtest-engine.exe', 'rusty-speedtest-peer.exe',
+        'coreclr.dll', 'Microsoft.UI.Xaml.dll', 'Microsoft.WindowsAppRuntime.dll') {
         $reader = [IO.BinaryReader]::new([IO.File]::OpenRead("$Root\$file"))
         try {
             # The PE signature and COFF machine field follow the offset at DOS header byte 0x3c.

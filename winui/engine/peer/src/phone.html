@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rusty Speed Test · Local</title>
+  <link rel="stylesheet" href="/phone.css">
+  <script src="/phone.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M5 23a13 13 0 1 1 22 0M16 20l7-9M5 23h22" />
+      </svg>
+      <strong>Rusty Speed Test</strong>
+      <button type="button" id="leave" hidden>Leave</button>
+    </header>
+    <p id="status" role="status">Local connection · No internet test</p>
+    <section id="intro">
+      <h1>Join this PC</h1>
+      <p>Keep this page open on the same trusted Wi-Fi. Your PC can start a test here, or you can measure each room as you walk.</p>
+      <label for="device">Device name</label>
+      <input id="device" maxlength="32" value="Phone" autocomplete="off">
+      <button class="primary" id="join">Join local session</button>
+      <p>Up to 48 MiB of generated data each way per test. The PC sees your address, name, room and timings and may save results. Local HTTP is not encrypted.</p>
+    </section>
+    <div id="tests" hidden>
+      <section>
+        <h1 id="title">Ready</h1>
+        <progress id="progress" max="1" value="0" aria-label="Test progress"></progress>
+        <div class="rates">
+          <div>↓ To this device <b id="down">—</b></div>
+          <div>↑ To the PC <b id="up">—</b></div>
+        </div>
+        <svg id="plot" viewBox="0 0 300 68" role="img" aria-label="Mbps per transfer, solid download and dashed upload">
+          <path class="grid" d="M0 4H300 M0 34H300 M0 64H300"/>
+          <polyline id="download"></polyline><polyline id="upload"></polyline>
+        </svg>
+        <p id="latency">Idle, jitter and loaded latency will appear here.</p>
+        <p id="notice" role="alert" hidden></p>
+        <button class="primary" id="measure">Start test</button>
+        <button id="cancel" hidden>Cancel test</button>
+      </section>
+      <section>
+        <h2>Wi-Fi coverage</h2>
+        <p>Optional: choose a square and name the room before starting. Use the same square to retest. Stand still and keep the screen awake.</p>
+        <fieldset id="location">
+          <div id="map" role="group" aria-label="Room locations"></div>
+          <label for="room">Room name</label>
+          <input id="room" placeholder="e.g. Kitchen" maxlength="32" autocomplete="off">
+          <button id="clear">Clear room selection</button>
+        </fieldset>
+        <p>Squares show download Mbps from this visit. The PC keeps the full map and history.</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

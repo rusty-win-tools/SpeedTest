@@ -193,7 +193,7 @@ public sealed partial class WorksetsDialog : ContentDialog
         open.Click += (_, _) =>
         {
             steps.Clear();
-            steps.AddRange(set.Pages);
+            steps.AddRange(set.Pages.Select(page => page == "Test" ? "Internet" : page));
             attachments = set.Paths;
             DraftName.Text = set.Name;
             cursor = 0;

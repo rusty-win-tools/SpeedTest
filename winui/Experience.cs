@@ -9,6 +9,7 @@ namespace RustyPreview;
 
 public sealed partial class MainWindow
 {
+    private const int LocalPage = 1, CoveragePage = 2, HistoryPage = 3;
     private sealed record Plan(string Profile, bool Upload, int Requests, int Rounds, string Down, string Up, int DownBytes, int UpBytes);
     private sealed record ReviewResponse(long Review, Plan Plan, string Origin, bool Save);
     private sealed record Metric(string Name, string Unit, double? Value);
@@ -46,7 +47,7 @@ public sealed partial class MainWindow
         "Choose Review test (Ctrl+Enter) to check the data budget. Each completed payload will add a point to the graph.");
     private readonly ListView history = new() { MaxHeight = 232, SelectionMode = ListViewSelectionMode.Single };
     private readonly Border historyEmpty = RustyUi.Empty("\uE81C", "No saved tests",
-        "Enable Save locally before testing or save a completed result from Test.");
+        "Enable Save locally before testing or save a completed result from Internet.");
     private readonly StackPanel comparison = new() { Spacing = 10 };
     private readonly TextBlock historyNote = Hint("Reading local history…");
     private readonly Grid historyPage = new();
@@ -92,11 +93,16 @@ public sealed partial class MainWindow
     {
         CanClosePreviewAsync = async () =>
         {
-            if (reviewing || writing) return false;
+            if (reviewing || writing || localChanging) return false;
             if (running) return await ConfirmAsync("Stop this test and close?",
-                "An incomplete test won’t be saved. Data already transferred may still count toward your plan.", "Stop and close");
+                "An incomplete test won’t be saved. Data already transferred may still count toward your plan." +
+                (localRows.Any(row => !row.Saved) ? " Session-only LAN results will be discarded." : ""), "Stop and close");
+            if (localSession != null || localRows.Any(row => !row.Saved))
+                return await ConfirmAsync("Close Speed Test?",
+                    "Local sharing will stop. Connected devices will disconnect and session-only results will be discarded." +
+                    (unsaved ? " This also discards the unsaved internet result." : ""), "Close");
             return !unsaved || await ConfirmAsync("Discard this session-only result?",
-                "Choose Cancel and then Save locally on Test to keep it. Repair History first if unavailable.", "Discard and close");
+                "Choose Cancel and then Save locally on Internet to keep it. Repair History first if unavailable.", "Discard and close");
         };
         AutomationProperties.SetName(profile, "Test profile");
         AutomationProperties.SetName(direction, "Gauge direction");
@@ -105,7 +111,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(history, "Saved tests, newest first");
         history.ItemContainerStyle = StyleFor("ResultItem");
         history.Header = HistoryRow(null);
-        storageWarning.ActionButton = ActionButton("Open history", () => { GoTo(1); return Task.CompletedTask; });
+        storageWarning.ActionButton = ActionButton("Open history", () => { OpenHistory(false); return Task.CompletedTask; });
         profile.SelectionChanged += (_, _) => UpdateBudget();
         upload.Checked += (_, _) => UpdateBudget();
         upload.Unchecked += (_, _) => UpdateBudget();
@@ -118,13 +124,20 @@ public sealed partial class MainWindow
             try { await GuardAsync(() => RequestStateAsync("state")); }
             finally { polling = false; }
         };
-        AddAccelerator(VirtualKey.Enter, VirtualKeyModifiers.Control, async () => await GuardAsync(ReviewAsync));
+        AddAccelerator(VirtualKey.Enter, VirtualKeyModifiers.Control, async () =>
+        {
+            if (hostIndex == LocalPage) await GuardAsync(TestPeerAsync);
+            else if (hostIndex == CoveragePage) await GuardAsync(TestRoomAsync);
+            else if (hostIndex != HistoryPage || !localHistoryVisible) await GuardAsync(ReviewAsync);
+        });
         AddAccelerator(VirtualKey.Escape, VirtualKeyModifiers.None, async () =>
         {
             if (running) await GuardAsync(() => RequestStateAsync("cancel"));
+            else if (localSession?.Busy == true) await GuardAsync(() => LocalCommandAsync("lan_cancel"));
         });
-        AddAccelerator(VirtualKey.H, VirtualKeyModifiers.Control, () => GoTo(1));
-        AddAccelerator(VirtualKey.E, VirtualKeyModifiers.Control, async () => await GuardAsync(ExportAsync));
+        AddAccelerator(VirtualKey.H, VirtualKeyModifiers.Control, () =>
+            OpenHistory(hostIndex is LocalPage or CoveragePage || (hostIndex == HistoryPage && localHistoryVisible)));
+        AddAccelerator(VirtualKey.E, VirtualKeyModifiers.Control, async () => await GuardAsync(ExportCurrentAsync));
         var reviewButton = ActionButton("Review test", ReviewAsync, true);
         var cancelButton = ActionButton("Cancel test", () => RequestStateAsync("cancel"));
         ToolTipService.SetToolTip(reviewButton, "Review test (Ctrl+Enter)");
@@ -155,8 +168,9 @@ public sealed partial class MainWindow
             Hint("One direct HTTPS stream · Six timed latency samples after warm-up. Overhead and retransmissions add traffic. Data charges may apply.")));
         var status = Stack(Row(stage, detail, saveAction), progress);
         var graph = Card(RustyUi.Pair(gauge, requests, 620, .42));
-        AddPage("Test", "\uEC4A", SpeedPage(setup, status, live, graph), LoadPlansAsync,
+        AddPage("Internet", "\uEC4A", SpeedPage(setup, status, live, graph), LoadPlansAsync,
             RustyUi.Toolbar(reviewAction, cancelAction));
+        AddLocalPages();
         repair.Children.Add(ActionButton("Show folder", async () =>
         {
             string path = (await CallAsync(new { op = "history_folder" })).GetString()
@@ -182,14 +196,13 @@ public sealed partial class MainWindow
             Hint("Choose a local folder for a new unencrypted CSV. Clearing history won’t remove exports.")),
             Stack(csvName, ActionButton("Choose export folder…", ExportAsync)), 710, .85));
         historyPage.Children.Add(SpeedPage(list, comparison, export));
-        AddPage("History", "\uE81C", historyPage, LoadHistoryAsync,
-            RustyUi.Toolbar(ActionButton("Go to Test", () => { GoTo(0); return Task.CompletedTask; }),
-                ActionButton("Reload", LoadHistoryAsync), ActionButton("Export CSV…", ExportAsync)));
+        AddHistoryPage();
         AddPage("Method & privacy", "\uE946", BuildMethod(), LoadPlansAsync);
     }
 
     private async Task LoadPlansAsync()
     {
+        if (hostIndex == 0) historyKind.SelectedIndex = 0;
         if (plans.Length != 0) return;
         plans = (await CallAsync(new { op = "plans" })).Deserialize<Plan[]>(JsonSerializerOptions.Web) ?? [];
         profile.ItemsSource = plans.Select(p => p.Profile).Distinct().ToArray();
@@ -229,7 +242,14 @@ public sealed partial class MainWindow
 
     private async Task ReviewAsync()
     {
-        if (running || reviewing || writing) return;
+        if (running || reviewing || writing || localChanging) return;
+        if (localSession != null)
+        {
+            if (!await ConfirmAsync("End local session first?",
+                "Disconnect local devices before reviewing the internet test. This keeps the tests from sharing bandwidth.",
+                "End session")) return;
+            await LocalCommandAsync("lan_stop");
+        }
         if (SelectedPlan() is not Plan choice) { Notify("Choose a test profile first."); return; }
         reviewing = true;
         profile.IsEnabled = upload.IsEnabled = remember.IsEnabled = false;
@@ -245,7 +265,7 @@ public sealed partial class MainWindow
                 $"Download: {review.Plan.Down} ({review.Plan.DownBytes:N0} bytes)\nSynthetic upload: {review.Plan.Up} ({review.Plan.UpBytes:N0} bytes)\n\n" +
                 "Headers, replies, retransmissions and other overhead add traffic. Data charges may apply. Cloudflare sees your public IP and timing and may log requests. No files, identifiers or history are sent.\n\n" +
                 (review.Save ? "Keep this result locally with the newest 100 tests." : "Session only. No automatic save.") +
-                (unsaved ? "\nStarting replaces the unsaved result on Test." : "");
+                (unsaved ? "\nStarting replaces the unsaved result on Internet." : "");
             if (!await ConfirmAsync($"Run a {review.Plan.Profile} test?", text, "Connect and test"))
             {
                 await CallAsync(new { op = "cancel" });
@@ -273,7 +293,7 @@ public sealed partial class MainWindow
             if (op == "state") { testTimer.Stop(); SetRunning(false); stage.Text = "Status unavailable"; }
             throw;
         }
-        if (wasRunning && !running && historyPage.Visibility == Visibility.Visible)
+        if (wasRunning && !running && hostIndex == HistoryPage && !localHistoryVisible)
             await LoadHistoryAsync();
     }
 
@@ -453,8 +473,8 @@ public sealed partial class MainWindow
     private async Task ClearAsync()
     {
         if (running || writing || reviewing) { Notify("Wait for the current action to finish."); return; }
-        if (saved.Length == 0 || !await ConfirmAsync("Clear local history?",
-            $"Remove all {saved.Length} saved tests and dismiss the current result on Test. Exported files will not change." +
+        if (saved.Length == 0 || !await ConfirmAsync("Clear internet history?",
+            $"Remove all {saved.Length} saved internet tests and dismiss the current result on Internet. LAN results and exports will not change." +
             (unsaved ? "\n\nThis also discards your unsaved session-only result." : ""), "Clear all")) return;
         writing = true;
         try
@@ -463,7 +483,7 @@ public sealed partial class MainWindow
             baseline = null;
             await RequestStateAsync("state");
             await LoadHistoryAsync();
-            Notify("Local history cleared.");
+            Notify("Internet history cleared.");
         }
         finally { writing = false; }
     }
@@ -486,5 +506,9 @@ public sealed partial class MainWindow
         finally { writing = false; }
     }
 
-    partial void OnPreviewClosed() => testTimer.Stop();
+    partial void OnPreviewClosed()
+    {
+        testTimer.Stop();
+        localTimer.Stop();
+    }
 }
