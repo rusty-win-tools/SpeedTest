@@ -82,6 +82,7 @@ impl ResultView {
 #[derive(Default)]
 pub struct Engine {
     gate: Gate,
+    lan: crate::lan::Lan,
     worker: Option<Worker>,
     result: Option<ResultView>,
     reviewed_history: Option<Vec<Reading>>,
@@ -91,7 +92,7 @@ fn open_history() -> Result<History> {
     Ok(History::open(&crate::data_dir()?))
 }
 
-fn export_path(folder: &Path, name: &str) -> Result<PathBuf> {
+pub(crate) fn export_path(folder: &Path, name: &str) -> Result<PathBuf> {
     let path = folder.join(name);
     let base = name
         .split('.')
@@ -255,6 +256,22 @@ impl Engine {
     }
 
     pub fn handle(&mut self, request: &Value) -> Result<Value> {
+        if request["op"]
+            .as_str()
+            .is_some_and(|op| op.starts_with("lan_"))
+        {
+            if request["op"] == "lan_open" {
+                ensure!(self.worker.is_none(), "Finish the internet test first.");
+                self.gate.dismiss();
+            }
+            return self.lan.handle(request);
+        }
+        if matches!(request["op"].as_str(), Some("review" | "start")) {
+            ensure!(
+                !self.lan.open(),
+                "End the local session before testing the internet connection."
+            );
+        }
         match request["op"].as_str() {
             Some("plans") => {
                 return Ok(json!(
@@ -332,6 +349,7 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        self.lan.shutdown();
         if let Some(mut worker) = self.worker.take() {
             worker.cancel();
             let _ = worker.handle.join();
@@ -431,6 +449,7 @@ mod tests {
             reviewed_history: Some(history.readings.clone()),
             gate: Gate::default(),
             worker: None,
+            lan: Default::default(),
         };
         assert!(engine.clear_history(&mut history, false).is_err());
         reading.completed_utc += 1;

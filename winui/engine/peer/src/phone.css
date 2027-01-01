@@ -1,0 +1,77 @@
+:root {
+  color-scheme: light dark;
+  --base: #f3f6f8;
+  --card: white;
+  --inset: #f5f7f9;
+  --ink: #152332;
+  --muted: #516478;
+  --line: #dde4ea;
+  --accent: #006d78;
+  --on-accent: white;
+  --tint: #def1f3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --base: #101419;
+    --card: #191f26;
+    --inset: #222b34;
+    --ink: #f2f6fa;
+    --muted: #a7b6c4;
+    --line: #35434e;
+    --accent: #5ee2db;
+    --on-accent: #101419;
+    --tint: #254445;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none; }
+body {
+  margin: 0;
+  background: var(--base);
+  color: var(--ink);
+  font: 16px/1.4 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+main { max-width: 520px; margin: auto; padding: 16px; }
+header { display: flex; align-items: center; gap: 10px; font-size: 18px; }
+header button { width: auto; margin: 0 0 0 auto; }
+section {
+  padding: 18px;
+  margin: 12px 0;
+  background: var(--card);
+  border-radius: 14px;
+  border: 1px solid var(--line);
+}
+h1, h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+h2 { font-size: 18px; }
+p, label, .rates { color: var(--muted); font-size: 14px; }
+p { margin: 8px 0; overflow-wrap: anywhere; }
+label { display: block; margin-top: 16px; }
+fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+#notice { color: var(--ink); font-weight: 600; }
+input, button {
+  margin-top: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  background: var(--inset);
+  font: inherit;
+  touch-action: manipulation;
+}
+button { font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+.primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+progress { accent-color: var(--accent); width: 100%; height: 8px; }
+.rates, #map { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin: 12px 0; overflow-wrap: anywhere; }
+.rates b, #map b { display: block; color: var(--ink); font-size: 20px; }
+#map { grid-template-columns: repeat(3, minmax(0,1fr)); }
+#map button { margin: 0; padding: 6px; min-height: 58px; font-size: 13px; overflow-wrap: anywhere; }
+#map button[aria-pressed=true] { outline: 2px solid var(--accent); background: var(--tint); }
+#map b { font-size: 16px; }
+svg { stroke: var(--accent); stroke-width: 2.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#plot { width: 100%; max-height: 86px; }
+#upload { stroke: var(--ink); stroke-dasharray: 5 4; }
+.grid { stroke-width: 1; stroke: var(--line); }

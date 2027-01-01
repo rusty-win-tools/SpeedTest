@@ -153,8 +153,8 @@ public sealed partial class MainWindow
     {
         static Border Section(string title, string description) => Card(Stack(Heading(title), Text(description)));
         static Grid Key(string key, string command) => RustyUi.Cells((RustyUi.Cell(key, muted: true), .85), (Text(command), 1.7));
-        var scope = Card(Stack(Heading("One approved test at a time"),
-            Text("Each run contacts only https://speed.cloudflare.com using direct HTTPS. No background tests, custom servers, redirects, automatic retries, tracking IDs or cookies."),
+        var scope = Card(Stack(Heading("Internet tests"),
+            Text("Each approved internet test contacts only https://speed.cloudflare.com using direct HTTPS. No custom servers, redirects, automatic retries, tracking IDs or cookies. End local sharing before an internet test."),
             RustyUi.Inset(planTable),
             Hint("Payload requests per direction · Maximum payloads use decimal MB. Replies, DNS, TLS, headers and retransmissions add traffic and may incur charges. Cancel stops remaining work, not traffic already sent.")));
         return SpeedPage(scope, RustyUi.Tiles(new[]
@@ -162,10 +162,13 @@ public sealed partial class MainWindow
             Section("Latency and jitter", "One zero-byte GET warms up the connection. The median time for six more zero-byte GETs is latency. Jitter is the average absolute change between consecutive requests. Both include server time; neither is an ICMP ping."),
             Section("Reading the graph", "The download requests run in sequence, then the optional generated upload requests. Checked download bytes and acknowledged uploads count. The gauge divides payload bits by total request time, not by the mean of the plotted rates. Hover or select a request to inspect its size and timing."),
             Section("Fair comparisons", "Pause other transfers and compare profiles under similar conditions. Wi-Fi, VPNs, congestion and server distance can change results. This single-stream test need not reach a multi-stream line rate."),
-            Section("Privacy and storage", "Cloudflare sees your public IP and timing and may log requests. No personal files, history, accounts or device identifiers are submitted. Local history keeps at most 100 completed results, including UTC times, settings and timings. CSV exports are unencrypted and separate from history."),
-            Section("If a test fails", "Connect timeout: 8 seconds. Stalled read: 12 seconds. Each request: 30 seconds. Entire test: 120 seconds. Direct connections may be blocked where a proxy is required. Try Quick with upload off. Incomplete tests are never saved."),
-            Card(Stack(Heading("Keyboard"), Key("Ctrl+Enter", "Review test"), Key("Esc", "Cancel or dismiss"),
-                Key("Ctrl+H", "Open History"), Key("Ctrl+E", "Export saved tests"), Key("Ctrl+B", "Toggle the sidebar")))
+            Section("Internet privacy", "Cloudflare sees your public IP and timing and may log requests. No personal files, history, accounts or device identifiers are submitted. Internet history keeps up to 100 completed tests, including UTC times, settings and timings."),
+            Section("Local network", "On a trusted network, Start session advertises this device and accepts Rusty tests on the chosen private subnet for 30 minutes. Nothing goes to Cloudflare. Local HTTP is not encrypted. End session stops sharing and disconnects browsers."),
+            Section("Local measurements", "Six 8 MiB transfers each way use generated data. Download is toward this PC, or toward the browser for paired phones. Idle is the median of six probes. Loaded is the median of probes sent alongside transfers. A large increase can indicate congestion."),
+            Section("Wi-Fi coverage and history", "Assign rooms manually. The map compares the latest download per square, not signal strength or GPS. Save LAN history keeps up to 100 completed results with device names, room labels and timings, separate from internet history. History and CSV files are unencrypted. Clearing a history leaves exports intact."),
+            Section("If a test fails", "Internet tests allow 8 seconds to connect, 12 seconds for a stalled read, 30 seconds per request and 120 seconds overall. LAN tests allow 20 seconds per request and 90 seconds per device. Check that both devices share a subnet and keep the phone page open. Incomplete tests are never saved."),
+            Card(Stack(Heading("Keyboard"), Key("Ctrl+Enter", "Review internet test or test selected device or room"), Key("Esc", "Cancel or dismiss"),
+                Key("Ctrl+H", "Open matching history"), Key("Ctrl+E", "Export results"), Key("Ctrl+B", "Toggle the sidebar")))
         }, 335, 2));
     }
 }

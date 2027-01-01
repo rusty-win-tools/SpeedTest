@@ -59,8 +59,12 @@ try {
         $localData = $env:LOCALAPPDATA
         try {
             $env:LOCALAPPDATA = "$scratch\profile"
-            $reply = '{"op":"__ping"}' | & "$publish\rusty-speedtest-engine.exe" | ConvertFrom-Json
-            if ($reply.data -ne $true) { throw 'The published Rust engine did not respond.' }
+            $replies = @('{"op":"__ping"}', '{"op":"lan_state"}') | & "$publish\rusty-speedtest-engine.exe" | ConvertFrom-Json
+            if ($replies[0].data -ne $true -or $null -eq $replies[1].data.entries -or $null -ne $replies[1].data.session) {
+                throw 'Expected a responsive engine with an inactive LAN session.'
+            }
+            $help = & "$publish\rusty-speedtest-peer.exe" --help
+            if ($help[0] -notlike 'rusty-speedtest-peer --share *') { throw 'The local peer is unavailable.' }
         } finally { $env:LOCALAPPDATA = $localData }
     }
 

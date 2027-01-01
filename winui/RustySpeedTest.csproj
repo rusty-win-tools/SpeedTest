@@ -23,6 +23,7 @@
     <RustTarget Condition="'$(RuntimeIdentifier)' == 'win-arm64'">aarch64-pc-windows-msvc</RustTarget>
     <RustyPreviewTarget Condition="'$(RustyPreviewTarget)' == ''">$(MSBuildProjectDirectory)\..\target\winui</RustyPreviewTarget>
     <Engine>rusty-speedtest-engine.exe</Engine>
+    <Peer>rusty-speedtest-peer.exe</Peer>
     <DefaultItemExcludes>$(DefaultItemExcludes);engine\target\**</DefaultItemExcludes>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -37,10 +38,12 @@
              Link="docs\images\%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(RustyPreviewTarget)\$(RustTarget)\release\$(Engine)"
              Link="$(Engine)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <UpToDateCheckInput Include="engine\Cargo.toml;engine\Cargo.lock;engine\src\**\*.rs;..\src\**\*.rs;..\README.md" />
+    <Content Include="$(RustyPreviewTarget)\$(RustTarget)\release\$(Peer)"
+             Link="$(Peer)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <UpToDateCheckInput Include="engine\Cargo.toml;engine\Cargo.lock;engine\src\**\*.rs;engine\peer\Cargo.toml;engine\peer\src\**\*;..\src\**\*.rs;..\README.md" />
   </ItemGroup>
   <Target Name="BuildRustEngine" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
     <Error Condition="'$(RustTarget)' == ''" Text="Build SpeedTest for win-x64 or win-arm64." />
-    <Exec WorkingDirectory="engine" Command="cargo build --release --locked --target $(RustTarget) --target-dir &quot;$(RustyPreviewTarget)&quot;" />
+    <Exec WorkingDirectory="engine" Command="cargo build --release --locked --workspace --bins --target $(RustTarget) --target-dir &quot;$(RustyPreviewTarget)&quot;" />
   </Target>
 </Project>

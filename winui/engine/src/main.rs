@@ -1,5 +1,7 @@
 //! Private JSON-lines transport for the WinUI window. The engine exits on pipe closure.
 mod app;
+mod lan;
+mod lan_history;
 mod store;
 
 use anyhow::{Context, Result, bail, ensure};
