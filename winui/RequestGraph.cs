@@ -17,23 +17,26 @@ public sealed partial class MainWindow
         return Math.Ceiling(peak / unit) * unit;
     }
 
-    private static StackPanel RequestGraph(Reading reading)
+    private static FrameworkElement RequestGraph(Reading reading, bool active = false, int? pinned = null,
+        Action<int>? inspect = null)
     {
-        var plot = new Canvas { Height = 126, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-        var samples = new ComboBox { MinWidth = 114, VerticalAlignment = VerticalAlignment.Top };
-        var detail = Text("");
+        if (reading.Down.Length == 0)
+        {
+            var empty = RustyUi.Empty("\uE9D9", "Request rates", active
+                ? "Waiting for the first completed download. Latency probes don’t count toward throughput."
+                : "No payload requests completed. Incomplete tests aren’t saved.");
+            empty.Style = StyleFor("Inset");
+            return empty;
+        }
+        var plot = new Canvas { Height = 150, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        var samples = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        var detail = Stack();
         var tip = new ToolTip();
         double max = GraphScale(reading);
         string series = reading.Plan.Upload ? "↓ Download (solid)   ↑ Upload (dashed)" : "↓ Download only";
-        var panel = new StackPanel { Spacing = 6, Children =
-        {
-            Heading("Mbps per request"), Text($"{series}   ·   0 – {Number(max)} Mbps")
-        } };
-        if (reading.Down.Length == 0)
-        {
-            panel.Children.Add(Text("Waiting for completed payload requests…"));
-            return panel;
-        }
+        var title = Heading("Mbps per request");
+        var panel = Stack(RustyUi.Pair(title, samples, 325, 1.48), Hint($"{series}   ·   0 – {Number(max)} Mbps"),
+            plot, detail);
 
         string Describe(int index)
         {
@@ -44,22 +47,32 @@ public sealed partial class MainWindow
             return value;
         }
 
-        var accent = (Brush)Application.Current.Resources["PreviewAccent"];
         int rounds = reading.Plan.Rounds;
-        plot.SizeChanged += (_, _) =>
+        int Nearest(double position)
+        {
+            double offset = (position - 12) / Math.Max(1, plot.ActualWidth - 24);
+            return (int)Math.Round(Math.Clamp(offset, 0, 1) * (rounds - 1));
+        }
+
+        void DrawPlot()
         {
             plot.Children.Clear();
+            if (plot.ActualWidth <= 24) return;
+            var accent = (Brush)Application.Current.Resources["PreviewAccent"];
             double width = Math.Max(1, plot.ActualWidth - 24);
+            double bottom = plot.Height - 25;
             double X(int index) => 12 + index * width / (rounds - 1);
-            foreach (double y in new[] { 6d, 52d, 98d })
-                plot.Children.Add(new Line { X1 = 12, Y1 = y, X2 = width + 12, Y2 = y, Stroke = detail.Foreground, Opacity = 0.18 });
+            foreach (double y in new[] { 6d, (bottom + 6) / 2, bottom })
+                plot.Children.Add(new Line { X1 = 12, Y1 = y, X2 = width + 12, Y2 = y, Stroke = title.Foreground, Opacity = 0.18 });
             for (int i = 0; i < rounds; i++)
             {
                 var label = Caption((i + 1).ToString());
                 Canvas.SetLeft(label, X(i) - 4);
-                Canvas.SetTop(label, 104);
+                Canvas.SetTop(label, bottom + 6);
                 plot.Children.Add(label);
             }
+            double cursor = X(samples.SelectedIndex);
+            plot.Children.Add(new Line { X1 = cursor, X2 = cursor, Y1 = 6, Y2 = bottom, Stroke = title.Foreground, Opacity = .35 });
             void Draw(Rate[] values, Brush brush, bool dashed)
             {
                 var line = new Polyline { Points = new PointCollection(), Stroke = brush, StrokeThickness = 2.4 };
@@ -67,63 +80,92 @@ public sealed partial class MainWindow
                 plot.Children.Add(line);
                 for (int i = 0; i < values.Length; i++)
                 {
-                    var at = new Point(X(i), 98 - 92 * values[i].Mbps / max);
+                    var at = new Point(X(i), bottom - (bottom - 6) * values[i].Mbps / max);
                     line.Points.Add(at);
-                    var dot = new Ellipse { Width = 8, Height = 8, Fill = brush };
-                    Canvas.SetLeft(dot, at.X - 4);
-                    Canvas.SetTop(dot, at.Y - 4);
+                    double radius = i == samples.SelectedIndex ? 5.5 : 3.5;
+                    var dot = new Ellipse { Width = radius * 2, Height = radius * 2, Fill = brush };
+                    Canvas.SetLeft(dot, at.X - radius);
+                    Canvas.SetTop(dot, at.Y - radius);
                     plot.Children.Add(dot);
                 }
             }
             Draw(reading.Down, accent, false);
-            Draw(reading.Up, detail.Foreground, true);
-        };
+            Draw(reading.Up, title.Foreground, true);
+        }
+
+        void ShowSample()
+        {
+            int index = samples.SelectedIndex;
+            if (index < 0) return;
+            static Grid Data(string direction, Rate? rate = null) =>
+                RustyUi.Cells((RustyUi.Cell(direction, muted: rate == null), 1.18),
+                    (RustyUi.Cell(rate == null ? "Mbps" : Number(rate.Mbps), true, rate == null), 1),
+                    (RustyUi.Cell(rate == null ? "Bytes" : $"{rate.Bytes:N0}", true, rate == null), 1.3),
+                    (RustyUi.Cell(rate == null ? "ms" : Number(rate.Milliseconds), true, rate == null), .88));
+            detail.Children.Clear();
+            detail.Children.Add(Data("Direction"));
+            detail.Children.Add(Data("Download", reading.Down[index]));
+            if (index < reading.Up.Length) detail.Children.Add(Data("Upload", reading.Up[index]));
+            AutomationProperties.SetName(detail, Describe(index));
+            DrawPlot();
+        }
+
+        plot.SizeChanged += (_, _) => DrawPlot();
+        plot.ActualThemeChanged += (_, _) => DrawPlot();
         ToolTipService.SetToolTip(plot, tip);
         plot.PointerMoved += (_, args) =>
         {
-            double offset = (args.GetCurrentPoint(plot).Position.X - 12) / Math.Max(1, plot.ActualWidth - 24);
-            int index = (int)Math.Round(Math.Clamp(offset, 0, 1) * (rounds - 1));
+            int index = Nearest(args.GetCurrentPoint(plot).Position.X);
             tip.Content = $"Request {index + 1}\n" + (index < reading.Down.Length ? Describe(index) : "No sample yet.");
+        };
+        plot.Tapped += (_, args) =>
+        {
+            int index = Nearest(args.GetPosition(plot).X);
+            if (index < reading.Down.Length) samples.SelectedIndex = index;
         };
         AutomationProperties.SetName(plot, $"Individual requests. {series}, in Mbps.");
         AutomationProperties.SetName(samples, "Inspect payload request");
         samples.ItemsSource = Enumerable.Range(1, reading.Down.Length).Select(i => $"Request {i}").ToArray();
+        int latest = (reading.Up.Length > 0 ? reading.Up.Length : reading.Down.Length) - 1;
+        int selected = Math.Clamp(pinned ?? latest, 0, reading.Down.Length - 1);
+        samples.SelectedIndex = selected;
         samples.SelectionChanged += (_, _) =>
         {
-            if (samples.SelectedIndex >= 0) detail.Text = Describe(samples.SelectedIndex);
+            if (samples.SelectedIndex < 0 || samples.SelectedIndex == selected) return;
+            selected = samples.SelectedIndex;
+            inspect?.Invoke(selected);
+            ShowSample();
         };
-        samples.SelectedIndex = (reading.Up.Length > 0 ? reading.Up.Length : reading.Down.Length) - 1;
-        panel.Children.Add(plot);
-        var selection = new Grid { ColumnSpacing = 10, ColumnDefinitions =
-        {
-            new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition()
-        } };
-        selection.Children.Add(samples);
-        Grid.SetColumn(detail, 1);
-        selection.Children.Add(detail);
-        panel.Children.Add(selection);
+        ShowSample();
         return panel;
+    }
+
+    private static Grid PlanRow(Plan? plan)
+    {
+        bool header = plan == null;
+        return RustyUi.Cells((RustyUi.Cell(plan?.Profile ?? "Profile", muted: header), 1),
+            (RustyUi.Cell(plan?.Rounds.ToString() ?? "Per direction", true, header), 1.2),
+            (RustyUi.Cell(plan?.Down ?? "Download", true, header), 1.1),
+            (RustyUi.Cell(plan?.Up ?? "Optional upload", true, header), 1.3));
     }
 
     private ScrollViewer BuildMethod()
     {
-        static Border Section(string title, string description) => Card(new StackPanel
+        static Border Section(string title, string description) => Card(Stack(Heading(title), Text(description)));
+        static Grid Key(string key, string command) => RustyUi.Cells((RustyUi.Cell(key, muted: true), .85), (Text(command), 1.7));
+        var scope = Card(Stack(Heading("One approved test at a time"),
+            Text("Each run contacts only https://speed.cloudflare.com using direct HTTPS. No background tests, custom servers, redirects, automatic retries, tracking IDs or cookies."),
+            RustyUi.Inset(planTable),
+            Hint("Payload requests per direction · Maximum payloads use decimal MB. Replies, DNS, TLS, headers and retransmissions add traffic and may incur charges. Cancel stops remaining work, not traffic already sent.")));
+        return SpeedPage(scope, RustyUi.Tiles(new[]
         {
-            Spacing = 8, Children = { Heading(title), Text(description) }
-        });
-        return SpeedPage(
-            Card(new StackPanel { Spacing = 8, Children =
-            {
-                Heading("One approved test at a time"),
-                Text("Each run contacts only https://speed.cloudflare.com using direct HTTPS. No background tests, custom servers, redirects, automatic retries, tracking IDs or cookies."),
-                planTable,
-                Text("Maximum payloads use decimal MB. Replies, DNS, TLS, headers and retransmissions add traffic and may incur charges. Cancel stops remaining work, not traffic already sent.")
-            } }),
             Section("Latency and jitter", "One zero-byte GET warms up the connection. The median time for six more zero-byte GETs is latency. Jitter is the average absolute change between consecutive requests. Both include server time; neither is an ICMP ping."),
             Section("Reading the graph", "The download requests run in sequence, then the optional generated upload requests. Checked download bytes and acknowledged uploads count. The gauge divides payload bits by total request time, not by the mean of the plotted rates. Hover or select a request to inspect its size and timing."),
             Section("Fair comparisons", "Pause other transfers and compare profiles under similar conditions. Wi-Fi, VPNs, congestion and server distance can change results. This single-stream test need not reach a multi-stream line rate."),
             Section("Privacy and storage", "Cloudflare sees your public IP and timing and may log requests. No personal files, history, accounts or device identifiers are submitted. Local history keeps at most 100 completed results, including UTC times, settings and timings. CSV exports are unencrypted and separate from history."),
             Section("If a test fails", "Connect timeout: 8 seconds. Stalled read: 12 seconds. Each request: 30 seconds. Entire test: 120 seconds. Direct connections may be blocked where a proxy is required. Try Quick with upload off. Incomplete tests are never saved."),
-            Section("Keyboard", "Ctrl+Enter reviews the test. Esc cancels or dismisses. Ctrl+H opens History. Ctrl+E exports saved tests. Ctrl+B toggles the sidebar."));
+            Card(Stack(Heading("Keyboard"), Key("Ctrl+Enter", "Review test"), Key("Esc", "Cancel or dismiss"),
+                Key("Ctrl+H", "Open History"), Key("Ctrl+E", "Export saved tests"), Key("Ctrl+B", "Toggle the sidebar")))
+        }, 335, 2));
     }
 }

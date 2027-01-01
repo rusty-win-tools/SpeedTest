@@ -19,31 +19,39 @@ public sealed partial class MainWindow
 
     private readonly DispatcherTimer testTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly ComboBox profile = new() { MinWidth = 130, IsEnabled = false };
-    private readonly CheckBox upload = new() { Content = "Include upload", IsChecked = true };
+    private readonly CheckBox upload = new() { Content = "Synthetic upload", IsChecked = true };
     private readonly CheckBox remember = new() { Content = "Save locally", IsChecked = true };
     private readonly InfoBar storageWarning = new()
     {
         Severity = InfoBarSeverity.Warning, IsClosable = false, Title = "Local history unavailable",
         Message = "Tests can still run in this window. Repair the history file before saving results."
     };
-    private readonly TextBlock budget = Text("Loading profiles…");
+    private readonly Border budget = new() { Child = Hint("Loading profiles…") };
     private readonly TextBlock stage = Heading("Ready");
     private readonly TextBlock detail = Text("No traffic until you confirm a test. Pause other transfers for a cleaner measurement.");
-    private readonly ProgressBar progress = new() { Maximum = 1 };
-    private readonly StackPanel live = new() { Spacing = 10 };
-    private readonly StackPanel reviewAction = Bar();
-    private readonly StackPanel cancelAction = Bar();
-    private readonly StackPanel saveAction = Bar();
-    private readonly ProgressRing dial = new() { Height = 148, Width = 148, IsIndeterminate = false, IsActive = true };
+    private readonly ProgressBar progress = new() { Maximum = 1, Visibility = Visibility.Collapsed };
+    private readonly StackPanel live = new() { Spacing = 10, Visibility = Visibility.Collapsed };
+    private readonly Panel reviewAction = RustyUi.Toolbar();
+    private readonly Panel cancelAction = RustyUi.Toolbar();
+    private readonly Panel saveAction = RustyUi.Toolbar();
+    private readonly ProgressRing dial = new() { Height = 164, Width = 164, IsIndeterminate = false, IsActive = true };
     private readonly TextBlock dialValue = Heading("—");
-    private readonly ComboBox direction = new() { ItemsSource = new[] { "Download", "Upload" }, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly StackPanel requests = new() { Spacing = 6 };
-    private readonly ListView history = new() { MaxHeight = 210 };
+    private readonly ComboBox direction = new()
+    {
+        ItemsSource = new[] { "Download", "Upload" }, SelectedIndex = 0, IsEnabled = false,
+        HorizontalAlignment = HorizontalAlignment.Center
+    };
+    private readonly Border requests = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border requestHint = RustyUi.Empty("\uE9D9", "Request rates",
+        "Choose Review test (Ctrl+Enter) to check the data budget. Each completed payload will add a point to the graph.");
+    private readonly ListView history = new() { MaxHeight = 232, SelectionMode = ListViewSelectionMode.Single };
+    private readonly Border historyEmpty = RustyUi.Empty("\uE81C", "No saved tests",
+        "Enable Save locally before testing or save a completed result from Test.");
     private readonly StackPanel comparison = new() { Spacing = 10 };
-    private readonly TextBlock historyNote = Text("Reading local history…");
+    private readonly TextBlock historyNote = Hint("Reading local history…");
     private readonly Grid historyPage = new();
-    private readonly StackPanel repair = Bar();
-    private readonly StackPanel historyActions = Bar();
+    private readonly Panel repair = RustyUi.Toolbar();
+    private readonly Panel historyActions = RustyUi.Toolbar();
     private readonly TextBox csvName = new()
     {
         Header = "New CSV name (optional)", PlaceholderText = "Rusty Speed Test with the current date and time", MaxLength = 160
@@ -52,19 +60,31 @@ public sealed partial class MainWindow
     private Plan[] plans = [];
     private Reading[] saved = [];
     private Reading? baseline, shown;
+    private int? inspectedRequest;
     private bool running, reviewing, polling, writing, unsaved;
 
     private static TextBlock Text(string value) => new() { Text = value, TextWrapping = TextWrapping.Wrap };
-    private static StackPanel Bar(params UIElement[] items)
+
+    private static TextBlock Hint(string value)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        var note = Caption(value);
+        note.TextWrapping = TextWrapping.Wrap;
+        note.TextTrimming = TextTrimming.None;
+        return note;
+    }
+
+    private static StackPanel Stack(params UIElement[] items)
+    {
+        var panel = new StackPanel { Spacing = 8 };
         foreach (var item in items) panel.Children.Add(item);
         return panel;
     }
+
     private static ScrollViewer SpeedPage(params UIElement[] items)
     {
-        var panel = new StackPanel { Spacing = 12, Padding = new(0, 0, 12, 18) };
-        foreach (var item in items) panel.Children.Add(item);
+        var panel = Stack(items);
+        panel.Spacing = 12;
+        panel.Padding = new(0, 0, 8, 12);
         return new ScrollViewer { Content = panel };
     }
 
@@ -80,8 +100,11 @@ public sealed partial class MainWindow
         };
         AutomationProperties.SetName(profile, "Test profile");
         AutomationProperties.SetName(direction, "Gauge direction");
+        AutomationProperties.SetName(dial, "No throughput measurement yet");
         AutomationProperties.SetName(progress, "Test progress");
         AutomationProperties.SetName(history, "Saved tests, newest first");
+        history.ItemContainerStyle = StyleFor("ResultItem");
+        history.Header = HistoryRow(null);
         storageWarning.ActionButton = ActionButton("Open history", () => { GoTo(1); return Task.CompletedTask; });
         profile.SelectionChanged += (_, _) => UpdateBudget();
         upload.Checked += (_, _) => UpdateBudget();
@@ -102,8 +125,12 @@ public sealed partial class MainWindow
         });
         AddAccelerator(VirtualKey.H, VirtualKeyModifiers.Control, () => GoTo(1));
         AddAccelerator(VirtualKey.E, VirtualKeyModifiers.Control, async () => await GuardAsync(ExportAsync));
-        reviewAction.Children.Add(ActionButton("Review test", ReviewAsync, true));
-        cancelAction.Children.Add(ActionButton("Cancel test", () => RequestStateAsync("cancel")));
+        var reviewButton = ActionButton("Review test", ReviewAsync, true);
+        var cancelButton = ActionButton("Cancel test", () => RequestStateAsync("cancel"));
+        ToolTipService.SetToolTip(reviewButton, "Review test (Ctrl+Enter)");
+        ToolTipService.SetToolTip(cancelButton, "Cancel test (Esc)");
+        reviewAction.Children.Add(reviewButton);
+        cancelAction.Children.Add(cancelButton);
         saveAction.Children.Add(ActionButton("Save locally", async () =>
         {
             if (writing || reviewing || running) return;
@@ -112,29 +139,24 @@ public sealed partial class MainWindow
             finally { writing = false; }
         }));
         saveAction.Visibility = cancelAction.Visibility = Visibility.Collapsed;
-        dialValue.FontSize = 23;
+        dialValue.FontSize = 21;
         dialValue.HorizontalAlignment = HorizontalAlignment.Center;
-        var gauge = new Grid { Children = { dial, new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { dialValue, new TextBlock { Text = "Mbps", HorizontalAlignment = HorizontalAlignment.Center } }
-        } } };
-        var graph = new Grid { ColumnSpacing = 28 };
-        graph.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        graph.ColumnDefinitions.Add(new ColumnDefinition());
-        graph.Children.Add(new StackPanel { Spacing = 8, Children = { gauge, direction } });
-        Grid.SetColumn(requests, 1);
-        graph.Children.Add(requests);
-        requests.Children.Add(Text("Rates appear here after each completed payload request."));
-        AddPage("Test", "\uEC4A", SpeedPage(
-            Card(new StackPanel { Spacing = 8, Children =
-            {
-                Heading("Cloudflare   ·   speed.cloudflare.com"),
-                Bar(profile, upload, remember), budget, storageWarning,
-                Text("One direct HTTPS stream, with six timed latency samples after warm-up. Overhead and retransmissions add traffic. Data charges may apply.")
-            } }),
-            Card(new StackPanel { Spacing = 10, Children = { stage, detail, progress, live, saveAction } }),
-            Card(graph)), LoadPlansAsync, Bar(reviewAction, cancelAction));
+        var gaugeValue = Stack(new Viewbox { Child = dialValue, MaxWidth = 108, StretchDirection = StretchDirection.DownOnly },
+            new TextBlock { Text = "Mbps", HorizontalAlignment = HorizontalAlignment.Center });
+        gaugeValue.Spacing = 1;
+        gaugeValue.VerticalAlignment = VerticalAlignment.Center;
+        var gauge = Stack(new Grid { Children = { dial, gaugeValue } }, direction);
+        gauge.VerticalAlignment = VerticalAlignment.Center;
+        requestHint.Style = historyEmpty.Style = StyleFor("Inset");
+        requests.Child = requestHint;
+        var setup = Card(Stack(RustyUi.Pair(
+            Stack(Heading("Cloudflare · speed.cloudflare.com"), RustyUi.Toolbar(profile, upload, remember)),
+            RustyUi.Inset(budget), 780, 1.18), storageWarning,
+            Hint("One direct HTTPS stream · Six timed latency samples after warm-up. Overhead and retransmissions add traffic. Data charges may apply.")));
+        var status = Stack(Row(stage, detail, saveAction), progress);
+        var graph = Card(RustyUi.Pair(gauge, requests, 620, .42));
+        AddPage("Test", "\uEC4A", SpeedPage(setup, status, live, graph), LoadPlansAsync,
+            RustyUi.Toolbar(reviewAction, cancelAction));
         repair.Children.Add(ActionButton("Show folder", async () =>
         {
             string path = (await CallAsync(new { op = "history_folder" })).GetString()
@@ -153,20 +175,16 @@ public sealed partial class MainWindow
         }));
         historyActions.Children.Add(ActionButton("Reset baseline", () => { baseline = null; Compare(); return Task.CompletedTask; }));
         historyActions.Children.Add(ActionButton("Clear all", ClearAsync));
-        historyPage.Children.Add(SpeedPage(
-            Card(new StackPanel { Spacing = 8, Children =
-            {
-                Heading("Completed tests on this PC"), historyNote, repair, history, historyActions,
-                ActionButton("Go to Test", () => { GoTo(0); return Task.CompletedTask; })
-            } }), comparison,
-            Card(new StackPanel { Spacing = 8, Children =
-            {
-                Heading("Export all saved tests"), csvName,
-                Text("Choose a local folder for a new unencrypted CSV file. Clearing history won’t remove your exports."),
-                ActionButton("Choose export folder…", ExportAsync)
-            } })));
+        historyEmpty.Visibility = history.Visibility = historyActions.Visibility = Visibility.Collapsed;
+        var list = Card(Stack(RustyUi.Pair(Stack(Heading("Completed tests on this PC"), historyNote), historyActions, 795),
+            repair, historyEmpty, history));
+        var export = Card(RustyUi.Pair(Stack(Heading("Export all saved tests"),
+            Hint("Choose a local folder for a new unencrypted CSV. Clearing history won’t remove exports.")),
+            Stack(csvName, ActionButton("Choose export folder…", ExportAsync)), 710, .85));
+        historyPage.Children.Add(SpeedPage(list, comparison, export));
         AddPage("History", "\uE81C", historyPage, LoadHistoryAsync,
-            Bar(ActionButton("Reload", LoadHistoryAsync), ActionButton("Export CSV…", ExportAsync)));
+            RustyUi.Toolbar(ActionButton("Go to Test", () => { GoTo(0); return Task.CompletedTask; }),
+                ActionButton("Reload", LoadHistoryAsync), ActionButton("Export CSV…", ExportAsync)));
         AddPage("Method & privacy", "\uE946", BuildMethod(), LoadPlansAsync);
     }
 
@@ -177,8 +195,8 @@ public sealed partial class MainWindow
         profile.ItemsSource = plans.Select(p => p.Profile).Distinct().ToArray();
         profile.SelectedItem = "Standard";
         profile.IsEnabled = true;
-        foreach (var item in plans.Where(item => item.Upload))
-            planTable.Children.Add(Text($"{item.Profile}   ·   {item.Rounds} requests per direction   ·   ↓ {item.Down}   ↑ {item.Up} optional"));
+        planTable.Children.Add(PlanRow(null));
+        foreach (var item in plans.Where(item => item.Upload)) planTable.Children.Add(PlanRow(item));
         UpdateBudget();
         var storage = await CallAsync(new { op = "history_status" });
         ShowHistoryHealth(storage.GetProperty("problem").GetString());
@@ -195,8 +213,18 @@ public sealed partial class MainWindow
     private Plan? SelectedPlan() => plans.FirstOrDefault(p => p.Profile == profile.SelectedItem as string && p.Upload == (upload.IsChecked == true));
     private void UpdateBudget()
     {
-        if (SelectedPlan() is Plan plan)
-            budget.Text = $"{plan.Requests} requests   ·   Up to {plan.Down} download   ·   {(plan.Upload ? $"{plan.Up} synthetic upload" : "Upload off")}";
+        if (SelectedPlan() is not Plan plan) return;
+        static StackPanel Amount(string name, string value)
+        {
+            var panel = Stack(RustyUi.Cell(name, true, true), RustyUi.Cell(value, true));
+            panel.Spacing = 4;
+            return panel;
+        }
+        budget.Child = RustyUi.Cells((Amount("Requests", $"{plan.Requests}"), .8),
+            (Amount("Max download", plan.Down), 1.15),
+            (Amount("Max upload", plan.Upload ? plan.Up : "Off"), 1));
+        AutomationProperties.SetName(budget, $"{plan.Requests} requests · up to {plan.Down} download · " +
+            (plan.Upload ? $"{plan.Up} synthetic upload" : "upload off"));
     }
 
     private async Task ReviewAsync()
@@ -225,6 +253,7 @@ public sealed partial class MainWindow
             }
             GoTo(0);
             direction.SelectedIndex = 0;
+            inspectedRequest = null;
             Render(await CallAsync(new { op = "start", review = review.Review, confirmed = true }));
         }
         finally
@@ -251,6 +280,7 @@ public sealed partial class MainWindow
     private void SetRunning(bool active)
     {
         running = active;
+        progress.Visibility = ShowIf(active);
         reviewAction.Visibility = ShowIf(!active);
         cancelAction.Visibility = ShowIf(active);
         profile.IsEnabled = upload.IsEnabled = !active;
@@ -262,6 +292,7 @@ public sealed partial class MainWindow
     private void Render(JsonElement reply)
     {
         var test = reply.Deserialize<TestState>(JsonSerializerOptions.Web) ?? throw new InvalidDataException("Test state unavailable.");
+        bool stageChanged = running != test.Running;
         SetRunning(test.Running);
         stage.Text = test.Stage;
         detail.Text = test.Detail;
@@ -273,23 +304,26 @@ public sealed partial class MainWindow
         {
             shown = null;
             live.Children.Clear();
-            requests.Children.Clear();
-            requests.Children.Add(Text("Rates appear here after each completed payload request."));
+            live.Visibility = Visibility.Collapsed;
+            requests.Child = requestHint;
+            inspectedRequest = null;
             dial.Value = 0;
             dialValue.Text = "—";
+            AutomationProperties.SetName(dial, "No throughput measurement yet");
             direction.SelectedIndex = 0;
             direction.IsEnabled = false;
             return;
         }
-        bool changed = !SameReading(shown, test.Reading);
+        bool changed = stageChanged || !SameReading(shown, test.Reading);
         shown = test.Reading;
         if (changed)
         {
             live.Children.Clear();
-            live.Children.Add(Metrics(shown));
-            live.Children.Add(Latencies(shown));
-            requests.Children.Clear();
-            requests.Children.Add(RequestGraph(shown));
+            live.Visibility = Visibility.Visible;
+            live.Children.Add(RustyUi.Tiles(shown.Metrics.Select(metric =>
+                RustyUi.Metric($"{metric.Name} · {metric.Unit}", Value(metric, shown.Plan))), 145, 4));
+            live.Children.Add(Latencies(shown, running));
+            requests.Child = RequestGraph(shown, running, inspectedRequest, index => inspectedRequest = index);
         }
         if (running) direction.SelectedIndex = test.FocusUpload ? 1 : 0;
         direction.IsEnabled = !running && shown.Plan.Upload;
@@ -304,29 +338,70 @@ public sealed partial class MainWindow
     private static string Number(double value) => value is > 0 and < 0.01 ? "<0.01" : value.ToString("0.##");
     private static string Value(Metric metric, Plan plan) => metric.Name == "Upload" && !plan.Upload ? "Off" :
         metric.Value.HasValue ? Number(metric.Value.Value) : "—";
-    private static TextBlock Latencies(Reading reading) => Text("HTTPS latency (ms)   ·   " +
-        (reading.Latencies.Length == 0 ? "Waiting for samples" : string.Join("   /   ", reading.Latencies.Select(Number))));
 
-    private static Grid Metrics(Reading reading, Reading? reference = null)
+    private static FrameworkElement Latencies(Reading reading, bool active = false)
     {
-        var grid = new Grid { ColumnSpacing = 10 };
+        if (reading.Latencies.Length == 0)
+            return Hint(active ? "Waiting for HTTPS latency samples…" : "No HTTPS latency samples completed.");
+        var samples = reading.Latencies.Select((ms, i) =>
+        {
+            var cell = RustyUi.Cell(Number(ms), true);
+            AutomationProperties.SetName(cell, $"Latency sample {i + 1}: {Number(ms)} ms");
+            return cell;
+        });
+        return RustyUi.Pair(Hint("HTTPS samples · ms"), RustyUi.Tiles(samples, 54, 6), 592, .31);
+    }
+
+    private static Grid HistoryRow(Reading? reading)
+    {
+        bool heading = reading == null;
+        TextBlock Field(int index, string header) => RustyUi.Cell(reading == null ? header :
+            Value(reading.Metrics[index], reading.Plan), true, heading);
+        var when = heading ? Caption("Completed · UTC") : RustyUi.Cell(reading?.Time ?? "");
+        var profile = heading ? Caption("Profile") : RustyUi.Cell(reading?.Plan.Profile ?? "");
+        var row = RustyUi.Cells((when, 1.92), (profile, .95), (Field(0, "↓ Mbps"), .85), (Field(1, "↑ Mbps"), .85),
+            (Field(2, "Latency · ms"), 1), (Field(3, "Jitter · ms"), .9));
+        if (reading == null) row.Margin = new(12, 0, 14, 6);
+        else
+        {
+            string summary = $"{reading.Time} UTC · {reading.Plan.Profile} · " +
+                string.Join(" · ", reading.Metrics.Select(m => $"{m.Name}: {Value(m, reading.Plan)}" +
+                    (m.Value.HasValue ? $" {m.Unit}" : "")));
+            AutomationProperties.SetName(row, summary);
+            ToolTipService.SetToolTip(row, summary);
+        }
+        return row;
+    }
+
+    private static StackPanel CompareMetrics(Reading reading, Reading? reference)
+    {
+        Grid Line(string name, string current, string? previous = null, string? difference = null, bool header = false)
+        {
+            var label = RustyUi.Cell(name, muted: header);
+            var number = RustyUi.Cell(current, true, header);
+            if (reference == null) return RustyUi.Cells((label, 1.45), (number, 1));
+            label.TextWrapping = TextWrapping.Wrap;
+            var change = RustyUi.Cell(difference ?? "", true, header);
+            change.TextWrapping = TextWrapping.Wrap;
+            change.TextTrimming = TextTrimming.None;
+            return RustyUi.Cells((label, 1.55), (number, .95), (RustyUi.Cell(previous ?? "", true, header), .95), (change, 1.2));
+        }
+        var table = Stack(Line("Measurement", "Selected", "Baseline", "Change", true));
         for (int i = 0; i < reading.Metrics.Length; ++i)
         {
-            grid.ColumnDefinitions.Add(new ColumnDefinition());
             var m = reading.Metrics[i];
-            var item = new StackPanel { Spacing = 4, Children = { Caption($"{m.Name} · {m.Unit}"), Heading(Value(m, reading.Plan)) } };
+            string difference = "No comparison";
             if (reference?.Metrics[i].Value is double prior && m.Value is double value)
             {
                 double delta = value - prior;
                 bool better = m.Unit == "ms" ? delta < 0 : delta > 0;
-                item.Children.Add(Text(Math.Abs(delta) < 0.005 ? "Unchanged" :
-                    $"{(delta > 0 ? "+" : "−")}{Number(Math.Abs(delta))} {m.Unit}\n{(better ? "Improved" : "Worse")}"));
+                difference = Math.Abs(delta) < 0.005 ? "Unchanged" :
+                    $"{(delta > 0 ? "+" : "−")}{Number(Math.Abs(delta))} {m.Unit}\n{(better ? "Improved" : "Worse")}";
             }
-            else if (reference != null) item.Children.Add(Text("No comparison"));
-            Grid.SetColumn(item, i);
-            grid.Children.Add(item);
+            table.Children.Add(Line($"{m.Name} · {m.Unit}", Value(m, reading.Plan),
+                reference == null ? null : Value(reference.Metrics[i], reference.Plan), difference));
         }
-        return grid;
+        return table;
     }
 
     private void UpdateDial()
@@ -348,12 +423,12 @@ public sealed partial class MainWindow
         saved = result.Entries;
         baseline = saved.FirstOrDefault(item => SameReading(item, baseline));
         repair.Visibility = ShowIf(result.Problem != null);
+        historyEmpty.Visibility = ShowIf(saved.Length == 0 && result.Problem == null);
         history.Visibility = historyActions.Visibility = ShowIf(saved.Length != 0);
         historyNote.Text = result.Problem ?? (saved.Length == 0
-            ? "No saved results. Enable Save locally before testing or save a completed test from Test."
+            ? "The newest 100 completed results stay on this PC."
             : $"{saved.Length} of 100 saved. Set a baseline, then select another test to compare.");
-        history.ItemsSource = saved.Select(r => $"{r.Time} UTC   ·   {r.Plan.Profile}   ·   ↓ {Value(r.Metrics[0], r.Plan)} Mbps   ·   ↑ {Value(r.Metrics[1], r.Plan)}" +
-            $"   ·   Latency {Value(r.Metrics[2], r.Plan)} ms   ·   Jitter {Value(r.Metrics[3], r.Plan)} ms").ToArray();
+        history.ItemsSource = saved.Select(HistoryRow).ToArray();
         history.SelectedIndex = saved.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(saved, item => SameReading(item, previous)));
         Compare();
     }
@@ -361,20 +436,18 @@ public sealed partial class MainWindow
     private void Compare()
     {
         comparison.Children.Clear();
-        if (saved.ElementAtOrDefault(history.SelectedIndex) is not Reading selected) return;
+        var selected = saved.ElementAtOrDefault(history.SelectedIndex);
+        comparison.Visibility = ShowIf(selected != null);
+        if (selected == null) return;
         var reference = selected == baseline ? null : baseline;
-        var panel = new StackPanel { Spacing = 12, Children =
-        {
-            Heading($"{selected.Time} UTC   ·   {selected.Plan.Profile}"),
-            Text(baseline == null ? "Select this result as a baseline to see signed differences." :
+        var panel = Stack(Heading($"{selected.Plan.Profile} · {selected.Time} UTC"),
+            Hint(baseline == null ? "Set this test as a baseline to see signed differences." :
                 reference == null ? "Baseline pinned. Select another test to compare." :
                 $"Compared with {baseline.Plan.Profile} at {baseline.Time} UTC. Higher rates and lower latency or jitter are usually better."),
-            Metrics(selected, reference), Latencies(selected)
-        } };
+            CompareMetrics(selected, reference), Latencies(selected));
         if (reference != null && reference.Plan != selected.Plan)
-            panel.Children.Add(Text("Different test settings. Compare matching profiles and upload choices for a fairer result."));
-        panel.Children.Add(RequestGraph(selected));
-        comparison.Children.Add(Card(panel));
+            panel.Children.Add(Hint("Different test settings. Compare matching profiles and upload choices for a fairer result."));
+        comparison.Children.Add(RustyUi.Pair(Card(panel), Card(RequestGraph(selected)), 810, 1.12));
     }
 
     private async Task ClearAsync()
