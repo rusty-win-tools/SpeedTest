@@ -97,6 +97,13 @@ Throughput uses sequential HTTP/1.1 requests with connection reuse when availabl
 
 This is a single-stream estimate, not a guaranteed line rate. Wi-Fi, VPNs, server distance, traffic and small samples affect it. Pause other transfers and compare the same profile under similar conditions. Timeouts: 8 seconds to connect, 12 seconds for a stalled read, 30 seconds per request and 120 seconds overall. Try Quick with upload off on slow links.
 
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
+
 ## Worksets and offline guide
 
 Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
